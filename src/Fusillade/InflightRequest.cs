@@ -22,7 +22,7 @@ internal sealed class InflightRequest(Action onFullyCancelled) : IDisposable
     private readonly SemaphoreSlim _responseBufferGate = new(1, 1);
 
     /// <summary>The buffered shared response body, if the response has content.</summary>
-    private byte[]? _bufferedContent;
+    private byte[] _bufferedContent = [];
 
     /// <summary>The number of callers currently sharing this request.</summary>
     private int _refCount = 1;
@@ -172,7 +172,6 @@ internal sealed class InflightRequest(Action onFullyCancelled) : IDisposable
     /// <returns>A caller-owned response.</returns>
     private async Task<HttpResponseMessage> CloneResponseForCallerAsync(HttpResponseMessage response, CancellationToken cancellationToken)
     {
-        byte[]? contentBytes = null;
         HttpContentHeaders? contentHeaders = null;
         var content = response.Content;
         if (content is not null)
@@ -191,8 +190,6 @@ internal sealed class InflightRequest(Action onFullyCancelled) : IDisposable
 #endif
                     _contentBuffered = true;
                 }
-
-                contentBytes = _bufferedContent;
             }
             finally
             {
@@ -204,9 +201,9 @@ internal sealed class InflightRequest(Action onFullyCancelled) : IDisposable
 
         CopyHeaders(response.Headers, clone.Headers);
 
-        if (contentBytes is not null && contentHeaders is not null)
+        if (contentHeaders is not null)
         {
-            clone.Content = new ByteArrayContent(contentBytes);
+            clone.Content = new ByteArrayContent(_bufferedContent);
             CopyHeaders(contentHeaders, clone.Content.Headers);
         }
 

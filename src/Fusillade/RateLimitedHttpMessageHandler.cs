@@ -311,9 +311,9 @@ public class RateLimitedHttpMessageHandler(
     {
         var resp = await base.SendAsync(request, cancellationToken).ConfigureAwait(false);
 
-        if (_maxBytesToRead is not null && resp.Content?.Headers.ContentLength is not null)
+        if (_maxBytesToRead is { } remaining && resp.Content is { } content && content.Headers.ContentLength is { } length)
         {
-            _maxBytesToRead -= resp.Content.Headers.ContentLength;
+            _maxBytesToRead = remaining - length;
         }
 
         if (cacheResult is not null && resp.Content is not null)

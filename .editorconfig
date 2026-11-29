@@ -289,6 +289,7 @@ dotnet_diagnostic.CA1819.severity = none # Properties should not return arrays -
 dotnet_diagnostic.CA1820.severity = error # Test for empty strings using string length
 dotnet_diagnostic.CA1821.severity = error # Remove empty finalizers
 dotnet_diagnostic.CA1822.severity = error # Mark members as static
+dotnet_code_quality.CA1822.api_surface = private, internal # Mark members as static applies to private and internal members only; making a public member static breaks callers
 dotnet_diagnostic.CA1823.severity = error # Avoid unused private fields
 dotnet_diagnostic.CA1824.severity = error # Mark assemblies with NeutralResourcesLanguageAttribute
 dotnet_diagnostic.CA1825.severity = error # Avoid zero-length array allocations

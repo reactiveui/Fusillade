@@ -75,6 +75,7 @@ internal sealed class NetCacheTestScope : IDisposable
         public static NetCacheState Capture() => new(GlobalState.Capture(), ThreadState.Capture());
 
         /// <summary>Clears current-thread NetCache overrides so a test starts with process-wide state.</summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static void ClearThreadOverrides() => ThreadState.Clear();
 
         /// <summary>Restores all NetCache process-wide and current-thread state.</summary>
@@ -243,6 +244,7 @@ internal sealed class NetCacheTestScope : IDisposable
     private sealed class FixedModeDetector(bool? result) : IModeDetector
     {
         /// <inheritdoc />
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public bool? InUnitTestRunner() => result;
     }
 }

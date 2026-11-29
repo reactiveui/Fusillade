@@ -38,7 +38,7 @@ internal static class Program
             second = client.GetStringAsync(Profile, deadline.Token);
         }
 
-        string[] names = await Task.WhenAll(first, second);
+        var names = await Task.WhenAll(first, second);
         RequireEqual(1, transport.Sends, "Both callers should share one download.");
         RequireEqual(names[0], names[1], "Both callers should receive the same body.");
 
@@ -74,8 +74,8 @@ internal static class Program
     internal static async Task ReadOfflineAsync(ProfileCache cache, HttpClient offline, CancellationToken token)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, Profile);
-        string key = RateLimitedHttpMessageHandler.UniqueKeyForRequest(request);
-        byte[]? saved = await cache.FetchAsync(request, key, token);
+        var key = RateLimitedHttpMessageHandler.UniqueKeyForRequest(request);
+        var saved = await cache.FetchAsync(request, key, token);
         var name = await offline.GetStringAsync(Profile, token);
         using var miss = await offline.GetAsync(new Uri(Profile, "/unknown"), token);
         RequireEqual(true, saved is not null, "The foreground request should save the profile.");
@@ -87,6 +87,7 @@ internal static class Program
     /// <param name="client">The client backed by the limited handler.</param>
     /// <param name="token">Cancels the local HTTP calls.</param>
     /// <returns>Completion after the budget is exhausted and reset.</returns>
+    /// <exception cref="InvalidOperationException">A spent budget did not cancel the next read.</exception>
     internal static async Task LimitPrefetchAsync(HttpClient client, CancellationToken token)
     {
         _ = await client.GetStringAsync(Profile, token);

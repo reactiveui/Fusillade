@@ -11,15 +11,13 @@ namespace Fusillade;
 #endif
 
 /// <summary>A http handler which will limit the rate at which we can read.</summary>
-/// <remarks>
-/// Initializes a new instance of the <see cref="RateLimitedHttpMessageHandler"/> class.
-/// </remarks>
 /// <param name="handler">The handler we are wrapping.</param>
 /// <param name="basePriority">The base priority of the request.</param>
 /// <param name="priority">The priority of the request.</param>
 /// <param name="maxBytesToRead">The maximum number of bytes we can read.</param>
 /// <param name="operationQueue">The operation queue on which to run the operation.</param>
 /// <param name="cacheResultFunc">A method that is called if we need to get cached results.</param>
+[DebuggerDisplay("RateLimitedHttpMessageHandler: Priority = {_priority}")]
 public class RateLimitedHttpMessageHandler(
     HttpMessageHandler? handler,
     Priority basePriority,

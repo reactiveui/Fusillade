@@ -30,11 +30,11 @@ internal sealed class RequiresDynamicCodeAttribute :
     public RequiresDynamicCodeAttribute(string message) =>
         Message = message;
 
+    /// <summary>Gets a message that contains information about the usage of dynamic code.</summary>
+    public string Message { get; }
+
     /// <summary>Gets or sets a value indicating whether the annotation should not apply to static members.</summary>
     internal bool ExcludeStatics { get; set; }
-
-    /// <summary>Gets a message that contains information about the usage of dynamic code.</summary>
-    internal string Message { get; }
 
     /// <summary>
     /// Gets or sets an optional URL that contains more information about the method,

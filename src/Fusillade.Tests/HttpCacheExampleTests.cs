@@ -16,6 +16,7 @@ public sealed class HttpCacheExampleTests : IDisposable
     private readonly HttpClient _online = new(new HttpCacheExamples.ProfileTransport());
 
     /// <inheritdoc/>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void Dispose() => _online.Dispose();
 
     /// <summary>Checks that both callers share a download, that it can be read offline and that a prefetch budget can be reset.</summary>

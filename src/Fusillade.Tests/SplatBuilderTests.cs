@@ -22,7 +22,7 @@ public class SplatBuilderTests
     {
         using var scope = new NetCacheTestScope();
         using var resolver = new ModernDependencyResolver();
-        IAppInstance app = new AppBuilder(resolver).Build();
+        var app = new AppBuilder(resolver).Build();
 
         var result = app.CreateFusilladeNetCache();
 

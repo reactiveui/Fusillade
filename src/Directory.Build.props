@@ -2,7 +2,7 @@
 <Project>
   <PropertyGroup>
     <Authors>ReactiveUI and Contributors</Authors>
-    <Company>ReactiveUI</Company>
+    <Company>ReactiveUI and Contributors</Company>
     <Copyright>Copyright (c) ReactiveUI and Contributors</Copyright>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageProjectUrl>https://github.com/reactiveui/fusillade/</PackageProjectUrl>

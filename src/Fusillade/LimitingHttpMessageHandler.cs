@@ -33,6 +33,7 @@ public abstract class LimitingHttpMessageHandler : DelegatingHandler
     /// limit. This is usually called when the app resumes from suspend, to
     /// indicate that we should fetch another set of data.
     /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void ResetLimit() => ResetLimit(null);
 
     /// <summary>

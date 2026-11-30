@@ -9,9 +9,6 @@ namespace Fusillade.Tests;
 #endif
 
 /// <summary>Tests the main http scheduler.</summary>
-/// <remarks>
-/// Initializes a new instance of the <see cref="TestHttpMessageHandler"/> class.
-/// </remarks>
 /// <param name="createResult">Creates a http response.</param>
 public class TestHttpMessageHandler(Func<HttpRequestMessage, IObservable<HttpResponseMessage>> createResult) : HttpMessageHandler
 {

@@ -36,6 +36,7 @@ public static class IntegrationTestHelper
 
     /// <summary>Gets the root directory for the integration test.</summary>
     /// <returns>The path.</returns>
+    /// <exception cref="InvalidOperationException">The root directory could not be located.</exception>
     public static string GetIntegrationTestRootDirectory()
     {
         // The test fixtures live next to the source, but at runtime the assembly is
@@ -53,6 +54,7 @@ public static class IntegrationTestHelper
     /// <summary>Creates a response from a sample file with the data.</summary>
     /// <param name="paths">The path to the file.</param>
     /// <returns>The generated response.</returns>
+    /// <exception cref="InvalidOperationException">The sample file has no response body.</exception>
     public static HttpResponseMessage GetResponse(params string[] paths)
     {
         var bytes = File.ReadAllBytes(GetPath(paths));

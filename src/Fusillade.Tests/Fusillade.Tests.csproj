@@ -12,6 +12,7 @@
   <ItemGroup>
     <Using Include="Punchclock" />
     <Using Include="System.Net" />
+    <Using Include="System.Runtime.CompilerServices" />
     <Using Include="System.Text" />
     <Using Include="ReactiveUI.Primitives" />
     <Using Include="ReactiveUI.Primitives.Concurrency" />

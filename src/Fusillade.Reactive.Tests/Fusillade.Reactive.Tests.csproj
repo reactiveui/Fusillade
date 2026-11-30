@@ -24,6 +24,7 @@
     <Using Include="ReactiveUI.Primitives.Concurrency" />
     <Using Include="ReactiveUI.Primitives.Signals" />
     <Using Include="System.Net" />
+    <Using Include="System.Runtime.CompilerServices" />
     <Using Include="System.Text" />
     <Using Include="System.Collections.Concurrent" />
   </ItemGroup>

@@ -11,15 +11,13 @@ namespace Fusillade;
 #endif
 
 /// <summary>A http handler which will limit the rate at which we can read.</summary>
-/// <remarks>
-/// Initializes a new instance of the <see cref="RateLimitedHttpMessageHandler"/> class.
-/// </remarks>
 /// <param name="handler">The handler we are wrapping.</param>
 /// <param name="basePriority">The base priority of the request.</param>
 /// <param name="priority">The priority of the request.</param>
 /// <param name="maxBytesToRead">The maximum number of bytes we can read.</param>
 /// <param name="operationQueue">The operation queue on which to run the operation.</param>
 /// <param name="cacheResultFunc">A method that is called if we need to get cached results.</param>
+[DebuggerDisplay("RateLimitedHttpMessageHandler: Priority = {_priority}")]
 public class RateLimitedHttpMessageHandler(
     HttpMessageHandler? handler,
     Priority basePriority,
@@ -313,9 +311,9 @@ public class RateLimitedHttpMessageHandler(
     {
         var resp = await base.SendAsync(request, cancellationToken).ConfigureAwait(false);
 
-        if (_maxBytesToRead is not null && resp.Content?.Headers.ContentLength is not null)
+        if (_maxBytesToRead is { } remaining && resp.Content is { } content && content.Headers.ContentLength is { } length)
         {
-            _maxBytesToRead -= resp.Content.Headers.ContentLength;
+            _maxBytesToRead = remaining - length;
         }
 
         if (cacheResult is not null && resp.Content is not null)

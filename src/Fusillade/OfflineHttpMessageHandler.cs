@@ -11,9 +11,6 @@ namespace Fusillade;
 #endif
 
 /// <summary>A http handler that will make a response even if the HttpClient is offline.</summary>
-/// <remarks>
-/// Initializes a new instance of the <see cref="OfflineHttpMessageHandler"/> class.
-/// </remarks>
 /// <param name="retrieveBodyFunc">A function that will retrieve a body.</param>
 public class OfflineHttpMessageHandler(Func<HttpRequestMessage, string, CancellationToken, Task<byte[]?>>? retrieveBodyFunc) : HttpMessageHandler
 {

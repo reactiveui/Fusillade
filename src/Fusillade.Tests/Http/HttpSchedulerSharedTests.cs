@@ -538,6 +538,7 @@ public abstract class HttpSchedulerSharedTests
 
     /// <summary>Creates the test fixtures using the default inner handler.</summary>
     /// <returns>The limiting handler.</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     protected LimitingHttpMessageHandler CreateFixture() => CreateFixture(null);
 
     /// <summary>Creates the test fixtures.</summary>
@@ -601,6 +602,7 @@ public abstract class HttpSchedulerSharedTests
     /// <summary>Gets the first value from a dictionary without using LINQ.</summary>
     /// <param name="values">The source dictionary.</param>
     /// <returns>The first value.</returns>
+    /// <exception cref="InvalidOperationException">The dictionary has no values.</exception>
     private static Signal<RxVoid> GetFirstValue(ConcurrentDictionary<HttpRequestMessage, Signal<RxVoid>> values)
     {
         using var enumerator = values.Values.GetEnumerator();

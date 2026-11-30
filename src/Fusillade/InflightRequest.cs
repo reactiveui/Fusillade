@@ -22,7 +22,7 @@ internal sealed class InflightRequest(Action onFullyCancelled) : IDisposable
     private readonly SemaphoreSlim _responseBufferGate = new(1, 1);
 
     /// <summary>The buffered shared response body, if the response has content.</summary>
-    private byte[]? _bufferedContent;
+    private byte[] _bufferedContent = [];
 
     /// <summary>The number of callers currently sharing this request.</summary>
     private int _refCount = 1;
@@ -50,6 +50,7 @@ internal sealed class InflightRequest(Action onFullyCancelled) : IDisposable
     }
 
     /// <summary>Adds a caller reference to this request.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal void AddRef() => Interlocked.Increment(ref _refCount);
 
     /// <summary>Completes the shared response successfully.</summary>
@@ -84,6 +85,7 @@ internal sealed class InflightRequest(Action onFullyCancelled) : IDisposable
     /// <summary>Completes the shared response as cancelled.</summary>
     /// <param name="cancellationToken">The token that cancelled the shared work.</param>
     /// <returns><see langword="true"/> when the response was completed by this call.</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal bool TrySetCanceled(CancellationToken cancellationToken) =>
         TrySetException(new OperationCanceledException(cancellationToken));
 
@@ -170,7 +172,6 @@ internal sealed class InflightRequest(Action onFullyCancelled) : IDisposable
     /// <returns>A caller-owned response.</returns>
     private async Task<HttpResponseMessage> CloneResponseForCallerAsync(HttpResponseMessage response, CancellationToken cancellationToken)
     {
-        byte[]? contentBytes = null;
         HttpContentHeaders? contentHeaders = null;
         var content = response.Content;
         if (content is not null)
@@ -189,8 +190,6 @@ internal sealed class InflightRequest(Action onFullyCancelled) : IDisposable
 #endif
                     _contentBuffered = true;
                 }
-
-                contentBytes = _bufferedContent;
             }
             finally
             {
@@ -202,9 +201,9 @@ internal sealed class InflightRequest(Action onFullyCancelled) : IDisposable
 
         CopyHeaders(response.Headers, clone.Headers);
 
-        if (contentBytes is not null && contentHeaders is not null)
+        if (contentHeaders is not null)
         {
-            clone.Content = new ByteArrayContent(contentBytes);
+            clone.Content = new ByteArrayContent(_bufferedContent);
             CopyHeaders(contentHeaders, clone.Content.Headers);
         }
 
@@ -219,6 +218,18 @@ internal sealed class InflightRequest(Action onFullyCancelled) : IDisposable
         var responseTask = _response.ToTask(CancellationToken.None);
         var cancellationTask = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
 
+#if NET8_0_OR_GREATER
+        static void OnCanceled(object? state, CancellationToken token)
+        {
+            var (request, completion) = ((InflightRequest Request, TaskCompletionSource<HttpResponseMessage> Completion))state!;
+            request.Cancel();
+            _ = completion.TrySetCanceled(token);
+        }
+
+        await using var registration = cancellationToken.UnsafeRegister(
+            OnCanceled,
+            (this, cancellationTask));
+#else
         static void OnCanceled(object? state)
         {
             var (request, completion, token) = ((InflightRequest Request, TaskCompletionSource<HttpResponseMessage> Completion, CancellationToken Token))state!;
@@ -226,11 +237,6 @@ internal sealed class InflightRequest(Action onFullyCancelled) : IDisposable
             _ = completion.TrySetCanceled(token);
         }
 
-#if NET8_0_OR_GREATER
-        await using var registration = cancellationToken.Register(
-            OnCanceled,
-            (this, cancellationTask, cancellationToken));
-#else
         using var registration = cancellationToken.Register(
             OnCanceled,
             (this, cancellationTask, cancellationToken));

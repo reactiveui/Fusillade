@@ -9,7 +9,7 @@ namespace Fusillade.Tests;
 #endif
 
 /// <summary>Checks shared in-flight request behavior.</summary>
-public class InflightRequestTests
+public partial class InflightRequestTests
 {
     /// <summary>The upper bound for deterministic waits before a test is considered hung.</summary>
     private static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(2);

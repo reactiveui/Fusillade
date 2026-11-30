@@ -33,7 +33,10 @@ public class RateLimitedHttpMessageHandler(
     private static readonly string[] SelectorHeaders = ["Range", "Accept-Language", "Cookie"];
 
     /// <summary>The effective queue priority (base priority plus offset).</summary>
-    private readonly int _priority = (int)basePriority + priority;
+    private readonly int _priority = (int)Math.Clamp((long)basePriority + priority, int.MinValue, int.MaxValue);
+
+    /// <summary>Guards the byte budget, which concurrent responses update together.</summary>
+    private readonly Lock _budgetLock = new();
 
     /// <summary>The set of in-flight requests, keyed by their unique request key.</summary>
     private readonly Dictionary<string, InflightRequest> _inflightResponses = [];
@@ -131,7 +134,13 @@ public class RateLimitedHttpMessageHandler(
     }
 
     /// <inheritdoc />
-    public override void ResetLimit(long? maxBytesToRead) => _maxBytesToRead = maxBytesToRead;
+    public override void ResetLimit(long? maxBytesToRead)
+    {
+        lock (_budgetLock)
+        {
+            _maxBytesToRead = maxBytesToRead;
+        }
+    }
 
     /// <inheritdoc />
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
@@ -144,7 +153,7 @@ public class RateLimitedHttpMessageHandler(
             return base.SendAsync(request, cancellationToken);
         }
 
-        if (_maxBytesToRead < 0)
+        if (IsBudgetExhausted())
         {
             return CreateCancelledTaskAsync(cancellationToken);
         }
@@ -255,7 +264,8 @@ public class RateLimitedHttpMessageHandler(
 
         cancellationToken.ThrowIfCancellationRequested();
 
-        var newResp = new HttpResponseMessage();
+        // The copy must keep the status line; a bare new HttpResponseMessage() would turn every response into a 200 OK.
+        var newResp = new HttpResponseMessage(response.StatusCode) { ReasonPhrase = response.ReasonPhrase, Version = response.Version, RequestMessage = response.RequestMessage };
         foreach (var kvp in response.Headers)
         {
             _ = newResp.Headers.TryAddWithoutValidation(kvp.Key, kvp.Value);
@@ -272,6 +282,30 @@ public class RateLimitedHttpMessageHandler(
         await cacheResult(request, newResp, key, cancellationToken).ConfigureAwait(false);
 
         return newResp;
+    }
+
+    /// <summary>Gets a value indicating whether the byte budget has been used up.</summary>
+    /// <returns><see langword="true"/> when the remaining budget is below zero.</returns>
+    private bool IsBudgetExhausted()
+    {
+        lock (_budgetLock)
+        {
+            return _maxBytesToRead < 0;
+        }
+    }
+
+    /// <summary>Takes bytes off the byte budget, if there is one.</summary>
+    /// <param name="length">The number of bytes read.</param>
+    private void DeductFromBudget(long length)
+    {
+        // Responses finish on several threads, so the read and the write have to happen together or deductions are lost.
+        lock (_budgetLock)
+        {
+            if (_maxBytesToRead is { } remaining)
+            {
+                _maxBytesToRead = remaining - length;
+            }
+        }
     }
 
     /// <summary>Completes a shared in-flight response from the queued operation.</summary>
@@ -338,9 +372,9 @@ public class RateLimitedHttpMessageHandler(
     {
         var resp = await base.SendAsync(request, cancellationToken).ConfigureAwait(false);
 
-        if (_maxBytesToRead is { } remaining && resp.Content is { } content && content.Headers.ContentLength is { } length)
+        if (resp.Content is { } content && content.Headers.ContentLength is { } length)
         {
-            _maxBytesToRead = remaining - length;
+            DeductFromBudget(length);
         }
 
         if (cacheResult is not null && resp.Content is not null)

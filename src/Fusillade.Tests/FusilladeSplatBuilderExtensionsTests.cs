@@ -13,7 +13,7 @@ namespace Fusillade.Tests;
 
 /// <summary>Checks Fusillade's Splat builder integration.</summary>
 [NotInParallel]
-public class SplatBuilderTests
+public partial class FusilladeSplatBuilderExtensionsTests
 {
     /// <summary>Verifies that CreateFusilladeNetCache wires NetCache to the builder's resolver.</summary>
     /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
@@ -22,11 +22,12 @@ public class SplatBuilderTests
     {
         using var scope = new NetCacheTestScope();
         using var resolver = new ModernDependencyResolver();
-        var app = new AppBuilder(resolver).Build();
+        var app = new AppBuilder(resolver, resolver).Build();
 
         var result = app.CreateFusilladeNetCache();
 
         await Assert.That(ReferenceEquals(result, app)).IsTrue();
+        await Assert.That(NetCache.CurrentState).IsSameReferenceAs(resolver);
     }
 
     /// <summary>Verifies that the builder extension rejects a null builder.</summary>

@@ -12,7 +12,7 @@ namespace Fusillade.Tests;
 
 /// <summary>Checks to make sure that the NetCache operates correctly.</summary>
 [NotInParallel]
-public class NetCacheTests
+public partial class NetCacheTests
 {
     /// <summary>Verifies that we are registering the default handlers correctly.</summary>
     /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>

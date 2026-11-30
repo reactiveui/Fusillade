@@ -24,10 +24,15 @@ internal sealed class NetCacheTestScope : IDisposable
 
     /// <summary>Initializes a new instance of the <see cref="NetCacheTestScope"/> class.</summary>
     /// <param name="inUnitTestRunner">Optional mode-detector result to force for the scope.</param>
-    public NetCacheTestScope(bool? inUnitTestRunner = null)
+    /// <param name="isolateThreadOverrides">Whether to save and clear overrides on the calling thread.</param>
+    public NetCacheTestScope(bool? inUnitTestRunner = null, bool isolateThreadOverrides = true)
     {
-        _netCacheState = NetCacheState.Capture();
-        NetCacheState.ClearThreadOverrides();
+        _netCacheState = NetCacheState.Capture(isolateThreadOverrides);
+
+        if (isolateThreadOverrides)
+        {
+            NetCacheState.ClearThreadOverrides();
+        }
 
         if (inUnitTestRunner is not { } result)
         {
@@ -59,20 +64,22 @@ internal sealed class NetCacheTestScope : IDisposable
         private readonly GlobalState _globalState;
 
         /// <summary>The captured current-thread state.</summary>
-        private readonly ThreadState _threadState;
+        private readonly ThreadState? _threadState;
 
         /// <summary>Initializes a new instance of the <see cref="NetCacheState"/> class.</summary>
         /// <param name="globalState">The captured process-wide state.</param>
         /// <param name="threadState">The captured current-thread state.</param>
-        private NetCacheState(GlobalState globalState, ThreadState threadState)
+        private NetCacheState(GlobalState globalState, ThreadState? threadState)
         {
             _globalState = globalState;
             _threadState = threadState;
         }
 
         /// <summary>Captures all NetCache process-wide and current-thread state.</summary>
+        /// <param name="includeThreadState">Whether to capture the current thread's overrides.</param>
         /// <returns>The captured state.</returns>
-        public static NetCacheState Capture() => new(GlobalState.Capture(), ThreadState.Capture());
+        public static NetCacheState Capture(bool includeThreadState) =>
+            new(GlobalState.Capture(), includeThreadState ? ThreadState.Capture() : null);
 
         /// <summary>Clears current-thread NetCache overrides so a test starts with process-wide state.</summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -82,7 +89,7 @@ internal sealed class NetCacheTestScope : IDisposable
         public void Restore()
         {
             _globalState.Restore();
-            _threadState.Restore();
+            _threadState?.Restore();
         }
 
         /// <summary>A snapshot of process-wide NetCache state.</summary>

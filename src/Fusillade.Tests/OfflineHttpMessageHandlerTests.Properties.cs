@@ -117,7 +117,8 @@ public partial class OfflineHttpMessageHandlerTests
                 await Assert.That(seenToken).IsEqualTo(source.Token);
                 if (hasBody)
                 {
-                    await Assert.That(body.AsSpan().SequenceEqual(await response.Content.ReadAsByteArrayAsync())).IsTrue();
+                    var actualBody = await response.Content.ReadAsByteArrayAsync();
+                    await Assert.That(body.AsSpan().SequenceEqual(actualBody)).IsTrue();
                 }
             }
         })).ThrowsNothing();
@@ -231,8 +232,10 @@ public partial class OfflineHttpMessageHandlerTests
         using (Assert.Multiple())
         {
             await Assert.That(neitherFailure).IsTypeOf<InvalidOperationException>();
-            await Assert.That(explicitBody.AsSpan().SequenceEqual(await explicitResponse.Content.ReadAsByteArrayAsync())).IsTrue();
-            await Assert.That(cacheBody.AsSpan().SequenceEqual(await fallbackResponse.Content.ReadAsByteArrayAsync())).IsTrue();
+            var actualExplicitBody = await explicitResponse.Content.ReadAsByteArrayAsync();
+            var actualCacheBody = await fallbackResponse.Content.ReadAsByteArrayAsync();
+            await Assert.That(explicitBody.AsSpan().SequenceEqual(actualExplicitBody)).IsTrue();
+            await Assert.That(cacheBody.AsSpan().SequenceEqual(actualCacheBody)).IsTrue();
         }
 
         request.Dispose();
@@ -284,7 +287,8 @@ public partial class OfflineHttpMessageHandlerTests
         }
 
         await Assert.That(response.StatusCode).IsEqualTo(HttpStatusCode.OK);
-        await Assert.That(expected.AsSpan().SequenceEqual(await response.Content.ReadAsByteArrayAsync())).IsTrue();
+        var actualBody = await response.Content.ReadAsByteArrayAsync();
+        await Assert.That(expected.AsSpan().SequenceEqual(actualBody)).IsTrue();
     }
 
     /// <summary>A request cache backed by a dictionary.</summary>

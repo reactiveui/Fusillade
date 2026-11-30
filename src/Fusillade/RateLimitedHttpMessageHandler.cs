@@ -32,8 +32,8 @@ public class RateLimitedHttpMessageHandler(
     /// <summary>The request headers that select a representation or a byte range and therefore feed the request key.</summary>
     private static readonly string[] SelectorHeaders = ["Range", "Accept-Language", "Cookie"];
 
-    /// <summary>The effective queue priority (base priority plus offset).</summary>
-    private readonly int _priority = (int)Math.Clamp((long)basePriority + priority, int.MinValue, int.MaxValue);
+    /// <summary>The effective priority, saturated so overflow cannot reverse queue order.</summary>
+    private readonly int _priority = (int)Math.Min(int.MaxValue, Math.Max(int.MinValue, (long)basePriority + priority));
 
     /// <summary>Guards the byte budget, which concurrent responses update together.</summary>
     private readonly Lock _budgetLock = new();

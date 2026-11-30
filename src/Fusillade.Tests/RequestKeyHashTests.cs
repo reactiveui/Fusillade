@@ -2,7 +2,6 @@
 // ReactiveUI and Contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 
-using System.Security.Cryptography;
 using CsCheck;
 
 #if REACTIVE_SHIM
@@ -17,13 +16,14 @@ public class RequestKeyHashTests
     /// <summary>The number of hex characters in a SHA-256 hash.</summary>
     private const int HashHexLength = 64;
 
-    /// <summary>Verifies that the hash always equals a lowercase hex SHA-256 of the UTF-8 bytes.</summary>
+    /// <summary>Verifies that the hash equals a lowercase hex SHA-256 of the little-endian UTF-16 bytes.</summary>
     /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
     [Test]
-    public async Task ToLowerHexShouldMatchSha256OfUtf8Async() =>
-        await Assert.That(static () => Gen.String.SampleAsync(static async text =>
+    public async Task ToLowerHexShouldMatchSha256OfUtf16LittleEndianAsync() =>
+        await Assert.That(static () => Gen.Char['\0', '\uD7FF'].Array[0, 16].SampleAsync(static async characters =>
         {
-            var expected = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text))).ToLowerInvariant();
+            var text = new string(characters);
+            var expected = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(Encoding.Unicode.GetBytes(text)));
 
             await Assert.That(RequestKeyHash.ToLowerHex(text)).IsEqualTo(expected);
         })).ThrowsNothing();

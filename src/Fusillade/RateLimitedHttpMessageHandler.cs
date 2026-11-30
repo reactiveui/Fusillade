@@ -29,8 +29,12 @@ public class RateLimitedHttpMessageHandler(
     /// <summary>Buffer size (32 KB) used when copying a response body so it can be cached.</summary>
     private const int CopyBufferSize = 32 * 1024;
 
-    /// <summary>The request headers that select a representation or a byte range and therefore feed the request key.</summary>
-    private static readonly string[] SelectorHeaders = ["Range", "Accept-Language", "Cookie"];
+    /// <summary>The request headers that affect the response, in key order.</summary>
+    private static readonly string[] KeyHeaders =
+    [
+        "Accept", "Accept-Encoding", "Referer", "User-Agent", "If-None-Match", "If-Match", "If-Modified-Since",
+        "If-Unmodified-Since", "If-Range", "Authorization", "Range", "Accept-Language", "Cookie",
+    ];
 
     /// <summary>The effective priority, saturated so overflow cannot reverse queue order.</summary>
     private readonly int _priority = (int)Math.Min(int.MaxValue, Math.Max(int.MinValue, (long)basePriority + priority));
@@ -89,48 +93,27 @@ public class RateLimitedHttpMessageHandler(
     {
         ArgumentExceptionHelper.ThrowIfNull(request);
 
-        var headers = request.Headers;
-        var keyParts = new[]
-        {
-            request.RequestUri?.ToString(),
-            request.Method.Method,
-            headers.Accept.ConcatenateAll(static x => x.CharSet + x.MediaType),
-            headers.AcceptEncoding.ConcatenateAll(static x => x.Value),
-            ReferrerKeyPart(headers.Referrer),
-            headers.UserAgent.ConcatenateAll(static x => x.Product is not null ? x.Product.ToString() : x.Comment!),
+        var text = new StringBuilder();
+        var uri = request.RequestUri;
+        AppendKeyPart(text, uri is { IsAbsoluteUri: true } ? uri.AbsoluteUri : uri?.OriginalString);
+        AppendKeyPart(text, request.Method.Method);
 
-            // Conditional requests can get a different response for the same URL, so they must not share a key.
-            headers.IfNoneMatch.ConcatenateAll(static x => x.ToString()),
-            headers.IfMatch.ConcatenateAll(static x => x.ToString()),
-            headers.IfModifiedSince?.ToString("R", CultureInfo.InvariantCulture),
-            headers.IfUnmodifiedSince?.ToString("R", CultureInfo.InvariantCulture),
-            headers.IfRange?.ToString(),
-        };
-
-        // A fixed '\n' separator keeps the key the same on every OS; AppendLine would use the platform line ending.
-        var ret = new StringBuilder();
-        foreach (var keyPart in keyParts)
+        foreach (var header in KeyHeaders)
         {
-            _ = ret.Append(keyPart).Append('\n');
-        }
-
-        if (headers.Authorization is not null)
-        {
-            _ = ret.Append(headers.Authorization.Parameter).Append(headers.Authorization.Scheme).Append('\n');
-        }
-
-        // These headers select the representation or the byte range, so requests that differ only in them must not share a key.
-        // They are only appended when present, which keeps the key of every request without them unchanged.
-        foreach (var selectorHeader in SelectorHeaders)
-        {
-            if (headers.TryGetValues(selectorHeader, out var selectorValues))
+            // Use complete, individually formatted header values, including parameters and values added without validation.
+            if (request.Headers.TryGetValues(header, out var values))
             {
-                _ = ret.Append(selectorHeader).Append(':').Append(string.Join(",", selectorValues)).Append('\n');
+                foreach (var value in values)
+                {
+                    AppendKeyPart(text, value);
+                }
             }
+
+            // End the list even when the header is absent, so values cannot shift between headers.
+            AppendKeyPart(text, null);
         }
 
-        // string.GetHashCode is randomised per process on .NET Core, so it cannot key a cache that outlives the process.
-        return $"HttpSchedulerCache_{RequestKeyHash.ToLowerHex(ret.ToString())}";
+        return $"HttpSchedulerCache_{RequestKeyHash.ToLowerHex(text.ToString())}";
     }
 
     /// <inheritdoc />
@@ -211,18 +194,18 @@ public class RateLimitedHttpMessageHandler(
         return ret.WaitAsync(cancellationToken);
     }
 
-    /// <summary>Gets the key text for a referrer.</summary>
-    /// <param name="referrer">The referrer, if any.</param>
-    /// <returns>The key text.</returns>
-    private static string ReferrerKeyPart(Uri? referrer)
+    /// <summary>Appends a length-prefixed value or a marker that cannot be mistaken for a length.</summary>
+    /// <param name="text">The text to hash.</param>
+    /// <param name="value">The value, or null to write the marker.</param>
+    private static void AppendKeyPart(StringBuilder text, string? value)
     {
-        if (referrer is null)
+        if (value is null)
         {
-            return "http://example/";
+            _ = text.Append("-:");
+            return;
         }
 
-        // A Referer header may hold a relative reference, and AbsoluteUri throws for those.
-        return referrer.IsAbsoluteUri ? referrer.AbsoluteUri : referrer.OriginalString;
+        _ = text.Append(value.Length.ToString(CultureInfo.InvariantCulture)).Append(':').Append(value);
     }
 
     /// <summary>Creates a task that is already in the cancelled state.</summary>

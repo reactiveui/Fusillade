@@ -31,10 +31,10 @@ public class HttpSchedulerCachingTests
     private const string CacheKeyPrefix = "HttpSchedulerCache_";
 
     /// <summary>The key for a plain GET of <see cref="UniqueKeyTestUrl"/>.</summary>
-    /// <remarks>
-    /// The SHA-256 of "https://example/foo\nGET\n\n\nhttp://example/\n\n\n\n\n\n\n", which is the key text for that request.
-    /// </remarks>
-    private const string StableUniqueKey = "HttpSchedulerCache_8da2197fdc2ad0077f04eeb4408b26402a2e63626b447b54fac8409bda828c67";
+    private const string StableUniqueKey = "HttpSchedulerCache_ac453187918839dda97737cb90ce3b270ffac8d6583701e80e919481e49b5d0c";
+
+    /// <summary>The same request's key in a cache written with the legacy format.</summary>
+    private const string LegacyUniqueKey = "HttpSchedulerCache_8da2197fdc2ad0077f04eeb4408b26402a2e63626b447b54fac8409bda828c67";
 
     /// <summary>The byte length of the "foo" test payload.</summary>
     private const int FooContentLength = 3;
@@ -195,7 +195,7 @@ public class HttpSchedulerCachingTests
         await Assert.That(key).IsEqualTo(StableUniqueKey);
     }
 
-    /// <summary>Verifies that an HTTP response cached in Akavache can be replayed offline.</summary>
+    /// <summary>Verifies that responses cached in Akavache can be replayed offline unless they only have a legacy key.</summary>
     /// <param name="cancellationToken">Cancels the cache and HTTP operations.</param>
     /// <returns>A task to monitor the progress.</returns>
     [Test]
@@ -235,10 +235,12 @@ public class HttpSchedulerCachingTests
 
         await Assert.That(origData).IsEqualTo(newData);
 
-        using var uncachedRequest = new HttpRequestMessage(HttpMethod.Get, UniqueKeyTestUrl);
+        var cachedBody = await originalResponse.Content.ReadAsByteArrayAsync(cancellationToken);
+        await cache.Insert(LegacyUniqueKey, cachedBody).ToTask(cancellationToken);
+        using var legacyRequest = new HttpRequestMessage(HttpMethod.Get, UniqueKeyTestUrl);
         await Assert.That(async () =>
         {
-            using var response = await offlineClient.SendAsync(uncachedRequest, cancellationToken);
+            using var response = await offlineClient.SendAsync(legacyRequest, cancellationToken);
         }).Throws<KeyNotFoundException>();
     }
 

@@ -2,9 +2,6 @@
 // ReactiveUI and Contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 
-using System.Globalization;
-using System.Net.Http.Headers;
-using System.Security.Cryptography;
 using CsCheck;
 
 #if REACTIVE_SHIM
@@ -16,7 +13,7 @@ namespace Fusillade.Tests.Http;
 /// <summary>Property tests for <see cref="RateLimitedHttpMessageHandler.UniqueKeyForRequest(HttpRequestMessage)"/> with hostile and rich input.</summary>
 public partial class RateLimitedHttpMessageHandlerTests
 {
-    /// <summary>The characters that are legal in an HTTP token, including the pipe that the key encoder also uses as a separator.</summary>
+    /// <summary>The characters that are legal in an HTTP token.</summary>
     private const string TokenCharacters = "!#$%&'*+-.^_`|~0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
 
     /// <summary>The largest time zone offset, in minutes, that a generated date can carry.</summary>
@@ -277,16 +274,35 @@ public partial class RateLimitedHttpMessageHandlerTests
             }
         })).ThrowsNothing();
 
-    /// <summary>Verifies that reordering distinct multi-value headers changes the key.</summary>
+    /// <summary>Verifies that changing a single header value or reversing two values changes the key.</summary>
+    /// <param name="header">The header under test.</param>
+    /// <param name="prefix">The text before the generated portion of the value.</param>
+    /// <param name="suffix">The text after the generated portion of the value.</param>
     /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
     [Test]
-    public async Task UniqueKeyForRequestShouldDependOnMultiValueHeaderOrderAsync() =>
-        await Assert.That(static () => Gen.Select(AlphaText, AlphaText).Where(static (left, right) => left != right).SampleAsync(static async (left, right) =>
+    [Arguments("Accept", "text/", "")]
+    [Arguments("Accept-Encoding", "", "")]
+    [Arguments("User-Agent", "", "/1.0")]
+    [Arguments("If-None-Match", "\"", "\"")]
+    [Arguments("If-Match", "\"", "\"")]
+    [Arguments(LanguageHeaderName, "en-x-", "")]
+    [Arguments(CookieHeaderName, "session=", "")]
+    public async Task UniqueKeyForRequestShouldSeparateHeaderValuesAndOrderAsync(string header, string prefix, string suffix) =>
+        await Assert.That(() => Gen.Select(AlphaText, AlphaText).Where(static (left, right) => left != right).SampleAsync(async (left, right) =>
         {
-            using var forward = CreateOrderedRequest(left, right);
-            using var backward = CreateOrderedRequest(right, left);
+            using var first = GetRequest(EncodingUrl);
+            using var second = GetRequest(EncodingUrl);
+            var firstValue = $"{prefix}{left}{suffix}";
+            var secondValue = $"{prefix}{right}{suffix}";
+            first.Headers.Add(header, firstValue);
+            second.Headers.Add(header, secondValue);
 
-            await Assert.That(KeyOf(forward)).IsNotEqualTo(KeyOf(backward));
+            await Assert.That(KeyOf(first)).IsNotEqualTo(KeyOf(second));
+
+            first.Headers.Add(header, secondValue);
+            second.Headers.Add(header, firstValue);
+
+            await Assert.That(KeyOf(first)).IsNotEqualTo(KeyOf(second));
         })).ThrowsNothing();
 
     /// <summary>Verifies that addresses with a different absolute form never share a key.</summary>
@@ -388,10 +404,10 @@ public partial class RateLimitedHttpMessageHandlerTests
                 }
             })).ThrowsNothing();
 
-    /// <summary>Documents that a charset and media type written apart collide with them written together, because the key has no separator between them.</summary>
+    /// <summary>Verifies that a charset cannot be mistaken for part of a media type.</summary>
     /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
     [Test]
-    public async Task UniqueKeyForRequestShouldCurrentlyCollideWhenCharSetAndMediaTypeSplitDiffersAsync() =>
+    public async Task UniqueKeyForRequestShouldSeparateCharSetFromMediaTypeAsync() =>
         await Assert.That(static () => Gen.Select(TokenText, TokenText, TokenText).SampleAsync(static async (charSet, type, subType) =>
         {
             using var split = GetRequest(EncodingUrl);
@@ -399,44 +415,104 @@ public partial class RateLimitedHttpMessageHandlerTests
             split.Headers.Accept.Add(new($"{type}/{subType}") { CharSet = charSet });
             joined.Headers.Accept.Add(new($"{charSet}{type}/{subType}"));
 
-            await Assert.That(KeyOf(split)).IsEqualTo(KeyOf(joined));
+            await Assert.That(KeyOf(split)).IsNotEqualTo(KeyOf(joined));
         })).ThrowsNothing();
 
-    /// <summary>Documents that one token holding a pipe collides with the same token split in two, because the pipe is both a legal token character and the value separator.</summary>
+    /// <summary>Verifies that a separator inside a value cannot stand in for two values.</summary>
+    /// <param name="header">The header under test.</param>
+    /// <param name="separator">The character inside the joined value.</param>
     /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
     [Test]
-    public async Task UniqueKeyForRequestShouldCurrentlyCollideWhenValueContainsSeparatorAsync() =>
-        await Assert.That(static () => Gen.Select(TokenText, TokenText).SampleAsync(static async (left, right) =>
+    [Arguments("Accept-Encoding", '|')]
+    [Arguments(CookieHeaderName, ',')]
+    public async Task UniqueKeyForRequestShouldSeparateJoinedAndSplitValuesAsync(string header, char separator) =>
+        await Assert.That(() => Gen.Select(AlphaText, AlphaText).SampleAsync(async (left, right) =>
         {
             using var split = GetRequest(EncodingUrl);
             using var joined = GetRequest(EncodingUrl);
-            split.Headers.AcceptEncoding.Add(new(left));
-            split.Headers.AcceptEncoding.Add(new(right));
-            joined.Headers.AcceptEncoding.Add(new($"{left}|{right}"));
+            split.Headers.Add(header, [left, right]);
+            joined.Headers.Add(header, $"{left}{separator}{right}");
 
-            await Assert.That(KeyOf(split)).IsEqualTo(KeyOf(joined));
+            await Assert.That(KeyOf(split)).IsNotEqualTo(KeyOf(joined));
         })).ThrowsNothing();
 
-    /// <summary>Documents that a missing Referer shares a key with the default Referer, and that the credentials scheme and parameter have no separator.</summary>
+    /// <summary>Verifies that an explicit referrer differs from a missing referrer.</summary>
     /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
     [Test]
-    public async Task UniqueKeyForRequestShouldCurrentlyShareKeyForDefaultReferrerAndGluedCredentialsAsync() =>
+    public async Task UniqueKeyForRequestShouldSeparateExplicitReferrerFromMissingReferrerAsync() =>
+        await Assert.That(static () => AlphaText.SampleAsync(static async path =>
+        {
+            using var none = GetRequest($"{CollideUrl}/{path}");
+            using var explicitReferrer = GetRequest($"{CollideUrl}/{path}");
+            explicitReferrer.Headers.Referrer = new("http://example/");
+
+            await Assert.That(KeyOf(none)).IsNotEqualTo(KeyOf(explicitReferrer));
+        })).ThrowsNothing();
+
+    /// <summary>Verifies that the authorization parameter cannot be mistaken for part of the scheme.</summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Test]
+    public async Task UniqueKeyForRequestShouldSeparateAuthorizationSchemeFromParameterAsync() =>
         await Assert.That(static () => Gen.Select(TokenText, TokenText).SampleAsync(static async (scheme, parameter) =>
         {
-            using var none = GetRequest(CollideUrl);
-            using var defaulted = GetRequest(CollideUrl);
-            using var glued = GetRequest(CollideUrl);
-            using var shifted = GetRequest(CollideUrl);
-            defaulted.Headers.Referrer = new("http://example/");
-            glued.Headers.Authorization = new(scheme, parameter);
-            shifted.Headers.Authorization = new($"{parameter}{scheme}");
+            using var split = GetRequest(CollideUrl);
+            using var joined = GetRequest(CollideUrl);
+            split.Headers.Authorization = new(scheme, parameter);
+            joined.Headers.Authorization = new($"{parameter}{scheme}");
 
-            using (Assert.Multiple())
-            {
-                await Assert.That(KeyOf(none)).IsEqualTo(KeyOf(defaulted));
-                await Assert.That(KeyOf(glued)).IsNotEqualTo(KeyOf(none));
-                await Assert.That(KeyOf(shifted)).IsEqualTo(KeyOf(glued));
-            }
+            await Assert.That(KeyOf(split)).IsNotEqualTo(KeyOf(joined));
+        })).ThrowsNothing();
+
+    /// <summary>Verifies that a header value cannot be mistaken for a separate header.</summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Test]
+    public async Task UniqueKeyForRequestShouldSeparateHeaderBoundariesAsync() =>
+        await Assert.That(static () => Gen.Select(AlphaText, AlphaText).SampleAsync(static async (language, cookie) =>
+        {
+            using var split = GetRequest(SelectorsUrl);
+            using var joined = GetRequest(SelectorsUrl);
+            _ = split.Headers.TryAddWithoutValidation(LanguageHeaderName, language);
+            _ = split.Headers.TryAddWithoutValidation(CookieHeaderName, cookie);
+            _ = joined.Headers.TryAddWithoutValidation(LanguageHeaderName, $"{language}\nCookie:{cookie}");
+
+            await Assert.That(KeyOf(split)).IsNotEqualTo(KeyOf(joined));
+        })).ThrowsNothing();
+
+    /// <summary>Verifies that a change within one header value affects the key.</summary>
+    /// <param name="header">The header under test.</param>
+    /// <param name="firstFormat">The first header value format.</param>
+    /// <param name="secondFormat">The second header value format.</param>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Test]
+    [Arguments("Accept", "text/{0}; q=0.3", "text/{0}; q=0.7")]
+    [Arguments("Accept", "text/{0}; profile=one", "text/{0}; profile=two")]
+    [Arguments("Accept-Encoding", "{0}; q=0.3", "{0}; q=0.7")]
+    [Arguments("If-Range", "\"{0}-first\"", "\"{0}-second\"")]
+    [Arguments(RefererHeaderName, "https://first.example/{0}", "https://second.example/{0}")]
+    [Arguments("Authorization", "Bearer {0}-first", "Bearer {0}-second")]
+    public async Task UniqueKeyForRequestShouldSeparateFormattedHeaderValuesAsync(string header, string firstFormat, string secondFormat) =>
+        await Assert.That(() => AlphaText.SampleAsync(async value =>
+        {
+            using var first = GetRequest(EncodingUrl);
+            using var second = GetRequest(EncodingUrl);
+            first.Headers.Add(header, string.Format(System.Globalization.CultureInfo.InvariantCulture, firstFormat, value));
+            second.Headers.Add(header, string.Format(System.Globalization.CultureInfo.InvariantCulture, secondFormat, value));
+
+            await Assert.That(KeyOf(first)).IsNotEqualTo(KeyOf(second));
+        })).ThrowsNothing();
+
+    /// <summary>Verifies that malformed UTF-16 in raw header values cannot collapse to the same replacement character.</summary>
+    /// <returns>A <see cref="Task"/> representing the asynchronous unit test.</returns>
+    [Test]
+    public async Task UniqueKeyForRequestShouldSeparateUnpairedSurrogatesAsync() =>
+        await Assert.That(static () => Gen.Char['\uD800', '\uDFFF'].SampleAsync(static async surrogate =>
+        {
+            using var malformed = GetRequest(SelectorsUrl);
+            using var replacement = GetRequest(SelectorsUrl);
+            _ = malformed.Headers.TryAddWithoutValidation(CookieHeaderName, $"session={surrogate}");
+            _ = replacement.Headers.TryAddWithoutValidation(CookieHeaderName, "session=\uFFFD");
+
+            await Assert.That(KeyOf(malformed)).IsNotEqualTo(KeyOf(replacement));
         })).ThrowsNothing();
 
     /// <summary>Generates an optional text value.</summary>
@@ -473,20 +549,6 @@ public partial class RateLimitedHttpMessageHandlerTests
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static HttpRequestMessage GetRequest(string address) => new(HttpMethod.Get, address);
 
-    /// <summary>Builds a request that has two Accept and Accept-Encoding values in the order given.</summary>
-    /// <param name="primary">The first value.</param>
-    /// <param name="secondary">The second value.</param>
-    /// <returns>The request.</returns>
-    private static HttpRequestMessage CreateOrderedRequest(string primary, string secondary)
-    {
-        var request = GetRequest("https://lol/order");
-        request.Headers.Accept.Add(new($"text/{primary}"));
-        request.Headers.Accept.Add(new($"text/{secondary}"));
-        request.Headers.AcceptEncoding.Add(new(primary));
-        request.Headers.AcceptEncoding.Add(new(secondary));
-        return request;
-    }
-
     /// <summary>Builds a real request from a specification.</summary>
     /// <param name="spec">The specification.</param>
     /// <returns>The request.</returns>
@@ -507,11 +569,11 @@ public partial class RateLimitedHttpMessageHandlerTests
     /// <summary>Adds the content negotiation, referrer and agent headers of a specification.</summary>
     /// <param name="headers">The headers to fill.</param>
     /// <param name="spec">The specification.</param>
-    private static void AddNegotiationHeaders(HttpRequestHeaders headers, KeySpec spec)
+    private static void AddNegotiationHeaders(System.Net.Http.Headers.HttpRequestHeaders headers, KeySpec spec)
     {
         foreach (var accept in spec.Accept)
         {
-            MediaTypeWithQualityHeaderValue value = new(accept.MediaType);
+            var value = new System.Net.Http.Headers.MediaTypeWithQualityHeaderValue(accept.MediaType);
             if (accept.CharSet is not null)
             {
                 value.CharSet = accept.CharSet;
@@ -539,7 +601,7 @@ public partial class RateLimitedHttpMessageHandlerTests
     /// <summary>Adds the conditional request headers of a specification.</summary>
     /// <param name="headers">The headers to fill.</param>
     /// <param name="spec">The specification.</param>
-    private static void AddConditionalHeaders(HttpRequestHeaders headers, KeySpec spec)
+    private static void AddConditionalHeaders(System.Net.Http.Headers.HttpRequestHeaders headers, KeySpec spec)
     {
         foreach (var tag in spec.IfNoneMatch)
         {
@@ -565,32 +627,39 @@ public partial class RateLimitedHttpMessageHandlerTests
     /// <returns>The expected key.</returns>
     private static string ModelKey(KeySpec spec)
     {
-        var text = new StringBuilder();
-        _ = text.Append(new Uri(spec.Address).ToString()).Append('\n')
-            .Append(spec.Method.Method).Append('\n')
-            .Append(string.Concat(spec.Accept.Select(static accept => $"{accept.CharSet}{accept.MediaType}|"))).Append('\n')
-            .Append(string.Concat(spec.Encodings.Select(static encoding => $"{encoding}|"))).Append('\n')
-            .Append(spec.Referrer is null ? "http://example/" : $"https://ref.example/{spec.Referrer}").Append('\n')
-            .Append(string.Concat(spec.Agents.Select(static agent => $"{agent.ToText()}|"))).Append('\n')
-            .Append(string.Concat(spec.IfNoneMatch.Select(static tag => $"{tag.ToText()}|"))).Append('\n')
-            .Append(string.Concat(spec.IfMatch.Select(static tag => $"{tag.ToText()}|"))).Append('\n')
-            .Append(FormatDate(spec.Modified)).Append('\n')
-            .Append(FormatDate(spec.Unmodified)).Append('\n')
-            .Append(spec.Range is { } range ? range.Tag?.ToText() ?? FormatDate(range.Date) : null).Append('\n');
+        var auth = spec.Authorization;
+        var credentials = auth?.Parameter is { } parameter ? $"{auth.Scheme} {parameter}" : auth?.Scheme;
+        IEnumerable<string>[] headerValues =
+        [
+            spec.Accept.Select(static accept => accept.CharSet is null ? accept.MediaType : $"{accept.MediaType}; charset={accept.CharSet}"),
+            spec.Encodings,
+            OptionalHeader(spec.Referrer is null ? null : $"https://ref.example/{spec.Referrer}"),
+            spec.Agents.Select(static agent => agent.ToText()),
+            spec.IfNoneMatch.Select(static tag => tag.ToText()),
+            spec.IfMatch.Select(static tag => tag.ToText()),
+            OptionalHeader(FormatDate(spec.Modified)),
+            OptionalHeader(FormatDate(spec.Unmodified)),
+            OptionalHeader(spec.Range is { } range ? range.Tag?.ToText() ?? FormatDate(range.Date) : null),
+            OptionalHeader(credentials),
+            [], // Range
+            [], // Accept-Language
+            [], // Cookie
+        ];
 
-        if (spec.Authorization is { } authorization)
-        {
-            _ = text.Append(authorization.Parameter).Append(authorization.Scheme).Append('\n');
-        }
+        var encodedHeaders = string.Concat(headerValues.Select(static values => $"{string.Concat(values.Select(Frame))}-:"));
+        var text = $"{Frame(spec.Address)}{Frame(spec.Method.Method)}{encodedHeaders}";
+        return KeyPrefix + Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(Encoding.Unicode.GetBytes(text)));
 
-        return KeyPrefix + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text.ToString()))).ToLowerInvariant();
+        static string Frame(string value) => FormattableString.Invariant($"{value.Length}:{value}");
+
+        static IEnumerable<string> OptionalHeader(string? value) => value is null ? [] : [value];
     }
 
     /// <summary>Formats a date the way the key does, as an RFC 1123 date in UTC.</summary>
     /// <param name="date">The date, if any.</param>
     /// <returns>The text, or <see langword="null"/> when there is no date.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static string? FormatDate(DateTimeOffset? date) => date?.UtcDateTime.ToString("R", CultureInfo.InvariantCulture);
+    private static string? FormatDate(DateTimeOffset? date) => date?.UtcDateTime.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
 
     /// <summary>The text of an entity tag in a request specification.</summary>
     /// <param name="IsWeak">Whether the tag is weak.</param>
@@ -600,7 +669,7 @@ public partial class RateLimitedHttpMessageHandlerTests
         /// <summary>Creates the header value for this tag.</summary>
         /// <returns>The header value.</returns>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public EntityTagHeaderValue ToHeader() => new($"\"{Text}\"", IsWeak);
+        public System.Net.Http.Headers.EntityTagHeaderValue ToHeader() => new($"\"{Text}\"", IsWeak);
 
         /// <summary>Gets the text that the header value writes for this tag.</summary>
         /// <returns>The text.</returns>

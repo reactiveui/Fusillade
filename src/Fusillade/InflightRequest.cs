@@ -157,6 +157,22 @@ internal sealed class InflightRequest(Action onFullyCancelled) : IDisposable
         }
     }
 
+    /// <summary>Drops one caller reference and cancels that caller unless the shared response has already completed.</summary>
+    /// <param name="completion">The completion source of the cancelling caller.</param>
+    /// <param name="cancellationToken">The caller cancellation token.</param>
+    private void CancelCaller(TaskCompletionSource<HttpResponseMessage> completion, CancellationToken cancellationToken)
+    {
+        Cancel();
+
+        // A caller that cancels after the response is complete still receives it; without this check the cancellation can win the race against the response task.
+        if (Volatile.Read(ref _isCompleted) != 0)
+        {
+            return;
+        }
+
+        _ = completion.TrySetCanceled(cancellationToken);
+    }
+
     /// <summary>Waits for the shared response and returns an independent response instance for this caller.</summary>
     /// <param name="cancellationToken">The caller cancellation token used while buffering content.</param>
     /// <returns>The cloned response.</returns>
@@ -222,8 +238,7 @@ internal sealed class InflightRequest(Action onFullyCancelled) : IDisposable
         static void OnCanceled(object? state, CancellationToken token)
         {
             var (request, completion) = ((InflightRequest Request, TaskCompletionSource<HttpResponseMessage> Completion))state!;
-            request.Cancel();
-            _ = completion.TrySetCanceled(token);
+            request.CancelCaller(completion, token);
         }
 
         await using var registration = cancellationToken.UnsafeRegister(
@@ -233,8 +248,7 @@ internal sealed class InflightRequest(Action onFullyCancelled) : IDisposable
         static void OnCanceled(object? state)
         {
             var (request, completion, token) = ((InflightRequest Request, TaskCompletionSource<HttpResponseMessage> Completion, CancellationToken Token))state!;
-            request.Cancel();
-            _ = completion.TrySetCanceled(token);
+            request.CancelCaller(completion, token);
         }
 
         using var registration = cancellationToken.Register(
@@ -243,6 +257,13 @@ internal sealed class InflightRequest(Action onFullyCancelled) : IDisposable
 #endif
 
         var completedTask = await Task.WhenAny(responseTask, cancellationTask.Task).ConfigureAwait(false);
+
+        // The cancellation task completes asynchronously, so a response that completes just after the caller cancelled can win WhenAny; the caller's cancellation came first and must win.
+        if (cancellationTask.Task.IsCompleted)
+        {
+            completedTask = cancellationTask.Task;
+        }
+
         if (!ReferenceEquals(completedTask, responseTask))
         {
             _ = responseTask.ContinueWith(

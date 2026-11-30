@@ -10,7 +10,7 @@ namespace Fusillade.Tests;
 
 /// <summary>Checks offline HTTP handler behavior.</summary>
 [NotInParallel]
-public class OfflineHttpMessageHandlerTests
+public partial class OfflineHttpMessageHandlerTests
 {
     /// <summary>The base URL for offline handler tests.</summary>
     private const string ExampleBaseUrl = "https://example.com";

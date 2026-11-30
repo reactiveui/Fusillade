@@ -6,6 +6,10 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="CsCheck" />
+  </ItemGroup>
+
+  <ItemGroup>
     <Compile Include="..\Fusillade.Tests\**\*.cs" Exclude="..\Fusillade.Tests\bin\**;..\Fusillade.Tests\obj\**" Link="%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>
 

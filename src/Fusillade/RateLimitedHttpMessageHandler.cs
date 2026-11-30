@@ -29,8 +29,18 @@ public class RateLimitedHttpMessageHandler(
     /// <summary>Buffer size (32 KB) used when copying a response body so it can be cached.</summary>
     private const int CopyBufferSize = 32 * 1024;
 
-    /// <summary>The effective queue priority (base priority plus offset).</summary>
-    private readonly int _priority = (int)basePriority + priority;
+    /// <summary>The request headers that affect the response, in key order.</summary>
+    private static readonly string[] KeyHeaders =
+    [
+        "Accept", "Accept-Encoding", "Referer", "User-Agent", "If-None-Match", "If-Match", "If-Modified-Since",
+        "If-Unmodified-Since", "If-Range", "Authorization", "Range", "Accept-Language", "Cookie",
+    ];
+
+    /// <summary>The effective priority, saturated so overflow cannot reverse queue order.</summary>
+    private readonly int _priority = (int)Math.Min(int.MaxValue, Math.Max(int.MinValue, (long)basePriority + priority));
+
+    /// <summary>Guards the byte budget, which concurrent responses update together.</summary>
+    private readonly Lock _budgetLock = new();
 
     /// <summary>The set of in-flight requests, keyed by their unique request key.</summary>
     private readonly Dictionary<string, InflightRequest> _inflightResponses = [];
@@ -83,42 +93,37 @@ public class RateLimitedHttpMessageHandler(
     {
         ArgumentExceptionHelper.ThrowIfNull(request);
 
-        var headers = request.Headers;
-        var keyParts = new[]
-        {
-            request.RequestUri?.ToString(),
-            request.Method.Method,
-            headers.Accept.ConcatenateAll(static x => x.CharSet + x.MediaType),
-            headers.AcceptEncoding.ConcatenateAll(static x => x.Value),
-            (headers.Referrer ?? new Uri("http://example")).AbsoluteUri,
-            headers.UserAgent.ConcatenateAll(static x => x.Product is not null ? x.Product.ToString() : x.Comment!),
+        var text = new StringBuilder();
+        var uri = request.RequestUri;
+        AppendKeyPart(text, uri is { IsAbsoluteUri: true } ? uri.AbsoluteUri : uri?.OriginalString);
+        AppendKeyPart(text, request.Method.Method);
 
-            // Conditional requests can get a different response for the same URL, so they must not share a key.
-            headers.IfNoneMatch.ConcatenateAll(static x => x.ToString()),
-            headers.IfMatch.ConcatenateAll(static x => x.ToString()),
-            headers.IfModifiedSince?.ToString("R", CultureInfo.InvariantCulture),
-            headers.IfUnmodifiedSince?.ToString("R", CultureInfo.InvariantCulture),
-            headers.IfRange?.ToString(),
-        };
-
-        // A fixed '\n' separator keeps the key the same on every OS; AppendLine would use the platform line ending.
-        var ret = new StringBuilder();
-        foreach (var keyPart in keyParts)
+        foreach (var header in KeyHeaders)
         {
-            _ = ret.Append(keyPart).Append('\n');
+            // Use complete, individually formatted header values, including parameters and values added without validation.
+            if (request.Headers.TryGetValues(header, out var values))
+            {
+                foreach (var value in values)
+                {
+                    AppendKeyPart(text, value);
+                }
+            }
+
+            // End the list even when the header is absent, so values cannot shift between headers.
+            AppendKeyPart(text, null);
         }
 
-        if (headers.Authorization is not null)
-        {
-            _ = ret.Append(headers.Authorization.Parameter).Append(headers.Authorization.Scheme).Append('\n');
-        }
-
-        // string.GetHashCode is randomised per process on .NET Core, so it cannot key a cache that outlives the process.
-        return $"HttpSchedulerCache_{RequestKeyHash.ToLowerHex(ret.ToString())}";
+        return $"HttpSchedulerCache_{RequestKeyHash.ToLowerHex(text.ToString())}";
     }
 
     /// <inheritdoc />
-    public override void ResetLimit(long? maxBytesToRead) => _maxBytesToRead = maxBytesToRead;
+    public override void ResetLimit(long? maxBytesToRead)
+    {
+        lock (_budgetLock)
+        {
+            _maxBytesToRead = maxBytesToRead;
+        }
+    }
 
     /// <inheritdoc />
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
@@ -131,7 +136,7 @@ public class RateLimitedHttpMessageHandler(
             return base.SendAsync(request, cancellationToken);
         }
 
-        if (_maxBytesToRead < 0)
+        if (IsBudgetExhausted())
         {
             return CreateCancelledTaskAsync(cancellationToken);
         }
@@ -189,6 +194,20 @@ public class RateLimitedHttpMessageHandler(
         return ret.WaitAsync(cancellationToken);
     }
 
+    /// <summary>Appends a length-prefixed value or a marker that cannot be mistaken for a length.</summary>
+    /// <param name="text">The text to hash.</param>
+    /// <param name="value">The value, or null to write the marker.</param>
+    private static void AppendKeyPart(StringBuilder text, string? value)
+    {
+        if (value is null)
+        {
+            _ = text.Append("-:");
+            return;
+        }
+
+        _ = text.Append(value.Length.ToString(CultureInfo.InvariantCulture)).Append(':').Append(value);
+    }
+
     /// <summary>Creates a task that is already in the cancelled state.</summary>
     /// <param name="cancellationToken">The token to associate with the cancellation.</param>
     /// <returns>A cancelled task.</returns>
@@ -228,7 +247,8 @@ public class RateLimitedHttpMessageHandler(
 
         cancellationToken.ThrowIfCancellationRequested();
 
-        var newResp = new HttpResponseMessage();
+        // The copy must keep the status line; a bare new HttpResponseMessage() would turn every response into a 200 OK.
+        var newResp = new HttpResponseMessage(response.StatusCode) { ReasonPhrase = response.ReasonPhrase, Version = response.Version, RequestMessage = response.RequestMessage };
         foreach (var kvp in response.Headers)
         {
             _ = newResp.Headers.TryAddWithoutValidation(kvp.Key, kvp.Value);
@@ -245,6 +265,30 @@ public class RateLimitedHttpMessageHandler(
         await cacheResult(request, newResp, key, cancellationToken).ConfigureAwait(false);
 
         return newResp;
+    }
+
+    /// <summary>Gets a value indicating whether the byte budget has been used up.</summary>
+    /// <returns><see langword="true"/> when the remaining budget is below zero.</returns>
+    private bool IsBudgetExhausted()
+    {
+        lock (_budgetLock)
+        {
+            return _maxBytesToRead < 0;
+        }
+    }
+
+    /// <summary>Takes bytes off the byte budget, if there is one.</summary>
+    /// <param name="length">The number of bytes read.</param>
+    private void DeductFromBudget(long length)
+    {
+        // Responses finish on several threads, so the read and the write have to happen together or deductions are lost.
+        lock (_budgetLock)
+        {
+            if (_maxBytesToRead is { } remaining)
+            {
+                _maxBytesToRead = remaining - length;
+            }
+        }
     }
 
     /// <summary>Completes a shared in-flight response from the queued operation.</summary>
@@ -311,9 +355,9 @@ public class RateLimitedHttpMessageHandler(
     {
         var resp = await base.SendAsync(request, cancellationToken).ConfigureAwait(false);
 
-        if (_maxBytesToRead is { } remaining && resp.Content is { } content && content.Headers.ContentLength is { } length)
+        if (resp.Content is { } content && content.Headers.ContentLength is { } length)
         {
-            _maxBytesToRead = remaining - length;
+            DeductFromBudget(length);
         }
 
         if (cacheResult is not null && resp.Content is not null)

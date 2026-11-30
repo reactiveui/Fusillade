@@ -13,17 +13,29 @@ namespace Fusillade;
 /// <summary>Hashes request key text with SHA-256, which gives the same result in every process.</summary>
 internal static class RequestKeyHash
 {
+    /// <summary>The number of bytes in a UTF-16 code unit.</summary>
+    private const int BytesPerCodeUnit = sizeof(char);
+
 #if !NET5_0_OR_GREATER
     /// <summary>The number of hex characters that encode one byte.</summary>
     private const int HexCharsPerByte = 2;
 #endif
 
-    /// <summary>Returns the SHA-256 hash of the UTF-8 bytes of <paramref name="text"/> as lowercase hex.</summary>
+    /// <summary>Returns the SHA-256 hash of the little-endian UTF-16 code units of <paramref name="text"/> as lowercase hex.</summary>
     /// <param name="text">The text to hash.</param>
     /// <returns>64 lowercase hex characters.</returns>
     internal static string ToLowerHex(string text)
     {
-        var bytes = Encoding.UTF8.GetBytes(text);
+        var bytes = new byte[checked(text.Length * BytesPerCodeUnit)];
+        var offset = 0;
+        foreach (var codeUnit in text)
+        {
+            // Preserve unpaired surrogates in unvalidated header values instead of hashing them as replacement characters.
+            bytes[offset] = (byte)codeUnit;
+            bytes[offset + 1] = (byte)(codeUnit >> 8);
+            offset += BytesPerCodeUnit;
+        }
+
 #if NET5_0_OR_GREATER
         return Convert.ToHexStringLower(SHA256.HashData(bytes));
 #else

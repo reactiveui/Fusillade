@@ -3,7 +3,7 @@
   <PropertyGroup>
     <Authors>ReactiveUI and Contributors</Authors>
     <Company>ReactiveUI</Company>
-    <Copyright>Copyright (c) ReactiveUI and Contributors $([System.DateTime]::Now.ToString('yyyy'))</Copyright>
+    <Copyright>Copyright (c) ReactiveUI and Contributors</Copyright>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageProjectUrl>https://github.com/reactiveui/fusillade/</PackageProjectUrl>
     <Description>HTTP request prioritization, de-duplication, bounded concurrency and optional response caching for ReactiveUI applications.</Description>

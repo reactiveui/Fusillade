@@ -112,7 +112,7 @@
 
   <ItemGroup>
     <None Include="$(MSBuildThisFileDirectory)../Images/main.png" Pack="true" PackagePath="/"/>
-    <None Include="$(MSBuildThisFileDirectory)../LICENSE" Pack="true" PackagePath="LICENSE" />
+    <None Include="$(MSBuildThisFileDirectory)../LICENSE" Pack="true" PackagePath="\" />
     <None Include="$(MSBuildThisFileDirectory)../README.md" Pack="true" PackagePath="/" />
   </ItemGroup>
 

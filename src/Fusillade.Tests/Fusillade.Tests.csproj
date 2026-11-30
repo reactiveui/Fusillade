@@ -5,6 +5,10 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="CsCheck" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="../Fusillade/Fusillade.csproj" />
     <ProjectReference Include="../examples/HttpCache/HttpCache.csproj" />
   </ItemGroup>

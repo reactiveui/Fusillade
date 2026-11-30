@@ -13,7 +13,7 @@ namespace Fusillade.Tests.Http;
 #endif
 
 /// <summary>Property tests for <see cref="RateLimitedHttpMessageHandler"/>.</summary>
-public class RateLimitedHttpMessageHandlerTests
+public partial class RateLimitedHttpMessageHandlerTests
 {
     /// <summary>The prefix every request key starts with.</summary>
     private const string KeyPrefix = "HttpSchedulerCache_";

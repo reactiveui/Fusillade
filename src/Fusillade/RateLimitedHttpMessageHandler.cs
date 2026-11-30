@@ -29,6 +29,9 @@ public class RateLimitedHttpMessageHandler(
     /// <summary>Buffer size (32 KB) used when copying a response body so it can be cached.</summary>
     private const int CopyBufferSize = 32 * 1024;
 
+    /// <summary>The request headers that select a representation or a byte range and therefore feed the request key.</summary>
+    private static readonly string[] SelectorHeaders = ["Range", "Accept-Language", "Cookie"];
+
     /// <summary>The effective queue priority (base priority plus offset).</summary>
     private readonly int _priority = (int)basePriority + priority;
 
@@ -90,7 +93,7 @@ public class RateLimitedHttpMessageHandler(
             request.Method.Method,
             headers.Accept.ConcatenateAll(static x => x.CharSet + x.MediaType),
             headers.AcceptEncoding.ConcatenateAll(static x => x.Value),
-            (headers.Referrer ?? new Uri("http://example")).AbsoluteUri,
+            ReferrerKeyPart(headers.Referrer),
             headers.UserAgent.ConcatenateAll(static x => x.Product is not null ? x.Product.ToString() : x.Comment!),
 
             // Conditional requests can get a different response for the same URL, so they must not share a key.
@@ -111,6 +114,16 @@ public class RateLimitedHttpMessageHandler(
         if (headers.Authorization is not null)
         {
             _ = ret.Append(headers.Authorization.Parameter).Append(headers.Authorization.Scheme).Append('\n');
+        }
+
+        // These headers select the representation or the byte range, so requests that differ only in them must not share a key.
+        // They are only appended when present, which keeps the key of every request without them unchanged.
+        foreach (var selectorHeader in SelectorHeaders)
+        {
+            if (headers.TryGetValues(selectorHeader, out var selectorValues))
+            {
+                _ = ret.Append(selectorHeader).Append(':').Append(string.Join(",", selectorValues)).Append('\n');
+            }
         }
 
         // string.GetHashCode is randomised per process on .NET Core, so it cannot key a cache that outlives the process.
@@ -187,6 +200,20 @@ public class RateLimitedHttpMessageHandler(
         }
 
         return ret.WaitAsync(cancellationToken);
+    }
+
+    /// <summary>Gets the key text for a referrer.</summary>
+    /// <param name="referrer">The referrer, if any.</param>
+    /// <returns>The key text.</returns>
+    private static string ReferrerKeyPart(Uri? referrer)
+    {
+        if (referrer is null)
+        {
+            return "http://example/";
+        }
+
+        // A Referer header may hold a relative reference, and AbsoluteUri throws for those.
+        return referrer.IsAbsoluteUri ? referrer.AbsoluteUri : referrer.OriginalString;
     }
 
     /// <summary>Creates a task that is already in the cancelled state.</summary>

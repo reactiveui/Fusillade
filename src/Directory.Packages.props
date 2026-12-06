@@ -14,7 +14,7 @@
     <PackageVersion Include="PerformanceSharp.Analyzers" Version="5.2.0" />
     <PackageVersion Include="SecuritySharp.Analyzers" Version="5.2.0" />
     <PackageVersion Include="PublicApiSharp.Analyzers" Version="2.2.0" />
-    <PackageVersion Include="SonarAnalyzer.CSharp" Version="10.37.0.15768" />
+    <PackageVersion Include="SonarAnalyzer.CSharp" Version="10.38.0.16364" />
     <PackageVersion Include="ReactiveUI.Primitives" Version="10.4.0" />
     <PackageVersion Include="ReactiveUI.Primitives.Reactive" Version="10.4.0" />
   </ItemGroup>

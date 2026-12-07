@@ -10,20 +10,20 @@
   </ItemGroup>
   <ItemGroup>
     <PackageVersion Include="MinVer" Version="8.0.0" />
-    <PackageVersion Include="StyleSharp.Analyzers" Version="5.2.0" />
-    <PackageVersion Include="PerformanceSharp.Analyzers" Version="5.2.0" />
-    <PackageVersion Include="SecuritySharp.Analyzers" Version="5.2.0" />
+    <PackageVersion Include="StyleSharp.Analyzers" Version="5.5.3" />
+    <PackageVersion Include="PerformanceSharp.Analyzers" Version="5.5.3" />
+    <PackageVersion Include="SecuritySharp.Analyzers" Version="5.5.3" />
     <PackageVersion Include="PublicApiSharp.Analyzers" Version="2.2.0" />
     <PackageVersion Include="SonarAnalyzer.CSharp" Version="10.38.0.16364" />
-    <PackageVersion Include="ReactiveUI.Primitives" Version="10.4.0" />
-    <PackageVersion Include="ReactiveUI.Primitives.Reactive" Version="10.4.0" />
+    <PackageVersion Include="ReactiveUI.Primitives" Version="10.4.1" />
+    <PackageVersion Include="ReactiveUI.Primitives.Reactive" Version="10.4.1" />
   </ItemGroup>
 
   <!-- Benchmarks + tests -->
   <ItemGroup>
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.12.0" />
     <PackageVersion Include="Microsoft.Testing.Extensions.CodeCoverage" Version="18.12.0" />
-    <PackageVersion Include="TUnit" Version="1.90.3" />
+    <PackageVersion Include="TUnit" Version="1.90.6" />
     <PackageVersion Include="CsCheck" Version="5.0.2" />
   </ItemGroup>
   

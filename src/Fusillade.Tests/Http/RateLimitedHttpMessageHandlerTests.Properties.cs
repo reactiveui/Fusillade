@@ -650,7 +650,7 @@ public partial class RateLimitedHttpMessageHandlerTests
         var text = $"{Frame(spec.Address)}{Frame(spec.Method.Method)}{encodedHeaders}";
         return KeyPrefix + Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(Encoding.Unicode.GetBytes(text)));
 
-        static string Frame(string value) => FormattableString.Invariant($"{value.Length}:{value}");
+        static string Frame(string value) => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{value.Length}:{value}");
 
         static IEnumerable<string> OptionalHeader(string? value) => value is null ? [] : [value];
     }

@@ -33,6 +33,6 @@
     <PackageVersion Include="Punchclock.Reactive" Version="8.2.0" />
     <PackageVersion Include="Splat" Version="23.1.0" />
     <PackageVersion Include="System.Net.Http" Version="4.3.4" />
-    <PackageVersion Include="Akavache.SystemTextJson" Version="15.0.0" />
+    <PackageVersion Include="Akavache.SystemTextJson" Version="15.1.0" />
   </ItemGroup>
 </Project>
